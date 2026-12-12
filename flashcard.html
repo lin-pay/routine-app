@@ -118,7 +118,10 @@ body{display:flex;flex-direction:column;max-width:480px;margin:0 auto;position:r
 .ei{font-size:48px;margin-bottom:12px}
 .et{font-size:17px;font-weight:700;margin-bottom:6px}
 .ed{font-size:13px;color:var(--dim);line-height:1.5}
-.unsent{font-size:12px;color:#fbbf24;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.25);border-radius:10px;padding:8px 12px;margin:4px 0 8px;text-align:center;line-height:1.5}
+.unsent,.stale{font-size:12px;color:#fbbf24;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.25);border-radius:10px;padding:8px 12px;margin:4px 0 8px;text-align:center;line-height:1.5}
+.stale{margin:0 0 12px}
+/* 最新の単語帳を読み込み中 */
+.sync{display:flex;flex-direction:column;align-items:center;gap:14px;padding:56px 0 32px;font-size:13px;color:var(--dim)}
 .ver{text-align:center;font-size:11px;color:var(--dim);margin-top:28px}
 /* 今日の分・新しい単語の数 */
 .plan{font-size:12px;color:var(--mid);text-align:center;margin:-4px 0 12px}
@@ -165,7 +168,7 @@ const dbReady=(async()=>{try{if(localStorage.getItem('palavras_cache_v2'))return
 
 // ── State ──
 let S={
-  user:null,authOk:false,dataOk:false,
+  user:null,authOk:false,dataOk:false,sync:'wait',
   cards:[],view:'home',flipped:false,idx:0,queue:[],search:'',
   pop:null,editId:null,form:{pt:'',ja:'',note:'',ex:''},rcounts:[0,0,0,0],
   toast:null,unsub:[],lastRating:null
@@ -268,7 +271,7 @@ function dueLabel(card){
 // 前は手元の単語帳を丸ごと書き戻していたので、古い一覧を持った端末が、ほかの端末で答えた分や足した単語を消していた（2026-11-21 に修正）。
 // 送れなかった変更は localStorage に残し、つながったとき・開き直したときに送る。
 // 設定の変更（cfg）も同じように送る（1日の新しい単語の数 npd は 2026-11-27 から使わない。前の版が書いた npd は文書に残る）
-const VER='2026-11-27';
+const VER='2026-12-12';
 const TS={f:'u',r:'ru'};  // 表（ef など）・裏（rEf など）を最後に答えた時刻。あとから届いた古い答えで、新しい答えを上書きしない
 let OPS=null,flushing=0,flushAgain=false,flushT=null,retryT=null;
 const opsKey=()=>'palavras_ops_'+S.user.uid;
@@ -313,21 +316,38 @@ async function flush(){
     if(flushAgain){flushAgain=false;flush();}
   }
 }
+// 最新の単語帳が届くまで、今日の分の数を出さない（2026-12-12）。開いた直後は、この端末に残っている前回の単語帳（Firestore の手元の写し）がまず届く。
+// それが古いと、もう答えたカードまで今日の分に数えてしまう（ブラジル 12/12、本当は78枚の日にスマホで200枚と出た）。
+// サーバーから届いた（fromCache でない）ら S.sync='ok' で数を出す。12秒たっても届かない・オフラインのときは 'old'：前回の分で数えて、古いかもしれないと出す（電波がなくても復習できるように）
+const WAIT_MS=12000;
+let waitT=null;
+function waitServer(){S.sync='wait';clearTimeout(waitT);waitT=setTimeout(giveUp,navigator.onLine===false?0:WAIT_MS);}
+function giveUp(){if(S.sync!=='wait')return;S.sync='old';if(S.view!=='review')render();}
 let syncTok=0;
 async function startSync(uid){
-  S.unsub.forEach(u=>u());S.unsub=[];OPS=null;
+  S.unsub.forEach(u=>u());S.unsub=[];OPS=null;waitServer();
   const tok=++syncTok;await dbReady;if(tok!==syncTok||!S.user||S.user.uid!==uid)return;
-  S.unsub.push(onSnapshot(doc(db,'users',uid,'data','flashcards'),s=>{
+  // includeMetadataChanges: 中身が同じでも、サーバーで確かめられた（fromCache が false になった）ときに知らせてもらう
+  S.unsub.push(onSnapshot(doc(db,'users',uid,'data','flashcards'),{includeMetadataChanges:true},s=>{
     // サーバーの単語帳に、まだ送れていない手元の変更を重ねる（届いた更新は捨てない）
-    const d=s.exists()?s.data():{};
+    const d=s.exists()?s.data():{},cache=!!(s.metadata&&s.metadata.fromCache),lost=cache&&S.sync==='ok';
     S.cards=applyOps(d.cards||[],getOps());
     S.dataOk=true;
-    if(S.view!=='review')render();
+    if(!cache){S.sync='ok';clearTimeout(waitT);}else if(lost)S.sync='old';
+    // つながらなくなっただけ（中身は同じ）のときは、ホームでだけ描き直す（一覧の検索・カードの入力の途中で描き直さない）
+    if(S.view!=='review'&&(!lost||S.view==='home'))render();
   }));
   flush();
 }
 window.addEventListener('online',()=>flush());
-document.addEventListener('visibilitychange',()=>flush());
+window.addEventListener('offline',giveUp);
+// iPhone は裏にまわったアプリを止めるので、しばらくして戻ると手元の単語帳が古いままのことがある。1分以上たって戻ったら読み直す（届くまで数を出さない）
+let hidAt=0;
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){hidAt=Date.now();flush();return;}
+  const away=hidAt&&Date.now()-hidAt>=60000;hidAt=0;
+  if(away&&S.user){startSync(S.user.uid);if(S.view==='home')render();}else flush();
+});
 onAuthStateChanged(auth,u=>{S.user=u;S.authOk=true;if(u)startSync(u.uid);else{OPS=null;S.dataOk=false;S.cards=[];render();}});
 getRedirectResult(auth).catch(()=>{});
 async function login(){const p=new GoogleAuthProvider();try{await signInWithPopup(auth,p);}catch(e){if(e.code==='auth/popup-blocked'||e.code==='auth/popup-closed-by-user')await signInWithRedirect(auth,p);}}
@@ -354,10 +374,14 @@ function renderLogin(){
 }
 
 function renderHome(){
+  const hdr=`<div class="header"><div><div class="date-label">${dlabel()}</div><div class="greeting">Palavras</div></div><button class="hbtn" data-a="logout" title="ログアウト">↗</button></div>`;
+  // 最新の単語帳が届くまでは、端末に残っている前回の分で数えた数を出さない（startSync の上の説明）
+  if(!S.dataOk||S.sync==='wait')return `<div class="app-inner">${hdr}<div class="sync"><div class="sp"></div>最新の単語帳を読み込み中…</div><div class="ver">${VER} 版</div></div>`;
   const d=dayStat(),todo=d.todo,total=S.cards.length;
   const mastered=S.cards.filter(c=>(c.interval||0)>=30).length;
   return `<div class="app-inner">
-    <div class="header"><div><div class="date-label">${dlabel()}</div><div class="greeting">Palavras</div></div><button class="hbtn" data-a="logout" title="ログアウト">↗</button></div>
+    ${hdr}
+    ${S.sync==='old'?'<div class="stale">⚠ 最新の単語帳がまだ届いていません。この端末に残っている前回の分で数えているので、数が古いかもしれません（つながると直ります）</div>':''}
     <div class="stats">
       <div class="stat"><div class="stat-v">${todo}</div><div class="stat-l">今日の残り</div></div>
       <div class="stat"><div class="stat-v">${total}</div><div class="stat-l">総カード</div></div>

@@ -204,9 +204,9 @@ function sm2(card,rating){
 function ivLabel(days){if(days<=0)return'<1日';if(days===1)return'1日';if(days<30)return days+'日';if(days<365)return Math.round(days/30)+'ヶ月';return Math.round(days/365)+'年';}
 function preview(card,rev,rating){const src=rev?{ef:card.rEf||2.5,interval:card.rInterval||0,reps:card.rReps||0}:card;return ivLabel(sm2(src,rating).interval);}
 // ── 今日の分（2026-11-25）──
-// 新しい単語（表をまだ一度も答えていないカード）の1日の数は、今日の復習の枚数で決める（2026-11-27、ユーザーの決めたルール）:
-// 今日の復習（表と裏。今日もう答えた復習も入れるので、答えても1日の中では変わらない）が100枚以上なら0語、90枚台は1語、80枚台は2語 … 10枚台は9語、10枚未満は10語。
-// その前はホームの −/＋ で決めた数（文書の npd）で、復習が多い日は手で0語にしていた。新しい単語は、復習の中に3枚に1枚の割合で混ぜる。
+// 新しい単語（表をまだ一度も答えていないカード）の1日の数は、今日の復習の枚数で決める（2026-11-27、ユーザーの決めたルール。2026-12-14 に「×3して」で3倍に）:
+// 今日の復習（表と裏。今日もう答えた復習も入れるので、答えても1日の中では変わらない）が100枚以上なら0語、90枚台は3語、80枚台は6語 … 10枚台は27語、10枚未満は30語。
+// 11/27〜12/13 は90枚台1語 … 10枚未満10語。その前はホームの −/＋ で決めた数（文書の npd）で、復習が多い日は手で0語にしていた。新しい単語は、復習の中に3枚に1枚の割合で混ぜる。
 // 前は期日が来たカードを「覚えたことのあるもの → 新しいもの」の順に全部並べていたので、新しい単語（約1900語）は、
 // 復習を最後まで終えないと出てこなかった（「既出ばっかりに偏っちゃう」）。
 // 新しい単語は、最近（30日以内）足した単語から足した順に、そのあとはばらばらに。入れた日をカードの nd に書く（今日の数はどの端末でも同じ）。
@@ -217,8 +217,8 @@ function preview(card,rev,rating){const src=rev?{ef:card.rEf||2.5,interval:card.
 // 今日どこまでやればいいか（2026-11-25）: 今日の分 = 今日もう答えた枚数＋残り。ホーム・復習中・終わりの画面に「x / y枚・あと z枚」を出す。
 // 答えた枚数は、今日答えて期日が明日以降になった表（u）・裏（ru）の数（ほかの端末で答えた分も入る。取り消した答えは入らない）
 const NEW_EVERY=3,RECENT=30*864e5;
-// 今日の復習の枚数 → 今日の新しい単語の数（100枚以上は0語。そこから10枚少ないごとに1語ふやし、10枚未満は10語）
-const newQuota=n=>n>=100?0:10-Math.floor(n/10);
+// 今日の復習の枚数 → 今日の新しい単語の数（100枚以上は0語。そこから10枚少ないごとに3語ふやし、10枚未満は30語）
+const newQuota=n=>n>=100?0:3*(10-Math.floor(n/10));
 const isNewF=c=>!c.reps&&!c.interval;
 const isNewR=c=>!(c.rReps||0)&&!(c.rInterval||0);
 function newToday(){const t=fmtD(new Date());let n=0;for(const c of S.cards)if(c.nd===t)n++;return n;}
@@ -271,7 +271,7 @@ function dueLabel(card){
 // 前は手元の単語帳を丸ごと書き戻していたので、古い一覧を持った端末が、ほかの端末で答えた分や足した単語を消していた（2026-11-21 に修正）。
 // 送れなかった変更は localStorage に残し、つながったとき・開き直したときに送る。
 // 設定の変更（cfg）も同じように送る（1日の新しい単語の数 npd は 2026-11-27 から使わない。前の版が書いた npd は文書に残る）
-const VER='2026-12-12';
+const VER='2026-12-14';
 const TS={f:'u',r:'ru'};  // 表（ef など）・裏（rEf など）を最後に答えた時刻。あとから届いた古い答えで、新しい答えを上書きしない
 let OPS=null,flushing=0,flushAgain=false,flushT=null,retryT=null;
 const opsKey=()=>'palavras_ops_'+S.user.uid;
@@ -395,7 +395,7 @@ function renderHome(){
     <button class="rbtn" data-a="start" ${todo?'':'disabled'}>${todo?(d.done?'🧠 続きをやる':'🧠 今日の分をやる'):total?'今日の分は終わりました 🎉':'カードがありません'}</button>
     ${total?`<div class="npd">
       <div class="npd-row"><span>新しい単語</span><span class="npd-v">今日 ${d.quota}語</span></div>
-      <div class="npd-sub npd-rule">今日の復習 ${d.load}枚 → ${d.quota}語（100枚以上は0語、90枚台は1語、80枚台は2語 … 10枚未満は10語）</div>
+      <div class="npd-sub npd-rule">今日の復習 ${d.load}枚 → ${d.quota}語（100枚以上は0語、90枚台は3語、80枚台は6語 … 10枚未満は30語）</div>
       <div class="npd-sub npd-cnt">今日入れた ${newToday()}語 ・ まだの単語 ${d.fresh}語</div>
     </div>`:''}
     <button class="lbtn" data-a="list">📋 カード一覧（${total}枚）</button>

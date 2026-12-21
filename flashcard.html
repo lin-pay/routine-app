@@ -156,6 +156,22 @@ body{display:flex;flex-direction:column;max-width:480px;margin:0 auto;position:r
 .iv-b i{height:8px;flex:none;border-radius:0 4px 4px 0}
 .iv-b span{margin-left:5px;font-size:10px;line-height:1;color:var(--mid);font-variant-numeric:tabular-nums}
 .iv-b span.z{color:var(--dim)}
+/* これからの復習（2026-12-21b）。今日〜30日後の日ごとに、表（緑・下）と裏（青・上）を積んだ縦棒。色は上の「学習した単語の間隔」と同じ組 */
+.fc-rd{font-size:12px;color:var(--mid);line-height:1.5;min-height:36px;margin:2px 0 8px}
+.fc-rd b{color:var(--text);font-weight:700}
+.fc-rd .s{font-size:11px;color:var(--dim)}
+.fc-box{display:flex}
+.fc-y{width:24px;flex:none;position:relative;margin-bottom:1px}
+.fc-y span{position:absolute;right:5px;transform:translateY(50%);font-size:10px;line-height:1;color:var(--dim);font-variant-numeric:tabular-nums}
+.fc-plot{flex:1;min-width:0;position:relative;display:flex;box-sizing:content-box;border-bottom:1px solid rgba(255,255,255,.16);touch-action:pan-y;cursor:crosshair;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.fc-g{position:absolute;left:0;right:0;border-top:1px solid rgba(255,255,255,.07);pointer-events:none}
+.fc-col{flex:1;min-width:0;position:relative;z-index:1;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;padding:0 1px;border-radius:3px 3px 0 0}
+.fc-col.on{background:rgba(255,255,255,.09)}
+.fc-col i{display:block;flex:none}
+.fc-col i:first-child{border-radius:3px 3px 0 0}
+.fc-x{position:relative;height:16px;margin-left:24px}
+.fc-x span{position:absolute;top:5px;transform:translateX(-50%);font-size:10px;line-height:1;color:var(--dim);white-space:nowrap}
+.fc-more{margin-top:4px}
 /* Spinner */
 .lw{display:flex;align-items:center;justify-content:center;height:100vh}
 .sp{width:32px;height:32px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:sn .8s linear infinite}
@@ -298,6 +314,62 @@ function renderIv(){
     </div>`).join('')}
   </div>`;
 }
+// ── これからの復習（2026-12-21b、ユーザーの「今日から何日後に何個、のグラフも作って」）──
+// 今の予定で、今日から何日後に何枚の復習がくるかを、表（ポ→日）と裏（日→ポ）を積んだ縦棒で出す。今日〜30日後は日ごと、その先はまとめて1行。
+// 今日＝今日まだ答えていない復習（遅れている分も入る。todaySet の rev と同じ）。新しい単語は入れない。答えた分はまた先の日に入るので、先の日の数は答えるほど増える。
+// 初めての裏は todaySet と同じ決まりで数える: 表に一度答えてから。表が今日の復習に入っている・今日表に答えた単語は次の日、表と同じ日になるなら1日あと。
+// 棒にさわる（マウスは重ねる）と、その日の数を上に出す。指を横にすべらせると日が動き、縦にすべらせるとふつうにスクロールする。同じ棒をもう一度さわるとまとめに戻る
+const FC_N=31;  // 今日〜30日後
+let FC=null,fcSel=-1,fcDown=null;  // FC＝いま出している数、fcSel＝選んでいる日（-1＝まとめ）、fcDown＝指を置いた日
+function fcDist(){
+  const t=fmtD(new Date()),t0=parseD(t),day=s=>Math.round((parseD(s)-t0)/864e5),today=x=>!!x&&fmtD(new Date(x))===t;
+  const f=Array(FC_N).fill(0),r=Array(FC_N).fill(0);let more=0,last=0;
+  const put=(a,d)=>{if(d<FC_N)a[d]++;else{more++;last=Math.max(last,d);}};
+  for(const c of S.cards){
+    const nf=isNewF(c),fDue=!nf&&(!c.nextReview||c.nextReview<=t),fd=nf?-1:fDue?0:day(c.nextReview);
+    if(fd>=0)put(f,fd);
+    if(!c.rNextReview||isNewR(c)&&!((c.reps||0)>=1))continue;
+    let rd=Math.max(0,day(c.rNextReview));
+    if(isNewR(c)){if(!rd&&(fDue||today(c.u)))rd=1;if(rd===fd)rd++;}
+    put(r,rd);
+  }
+  return{f,r,more,last};
+}
+function fcWhen(i){const d=new Date();d.setDate(d.getDate()+i);return `${!i?'今日':i===1?'明日':i+'日後'} ${d.getMonth()+1}/${d.getDate()}（${'日月火水木金土'[d.getDay()]}）`;}
+function fcRead(i){
+  const{f,r}=FC;
+  if(i<0){let w=0;for(let k=0;k<7;k++)w+=f[k]+r[k];return `<div><b>今日 ${f[0]+r[0]}枚</b> ・ <b>明日 ${f[1]+r[1]}枚</b></div><div class="s">1週間で ${w}枚（棒にさわると日ごと）</div>`;}
+  return `<div>${fcWhen(i)}　<b>${f[i]+r[i]}枚</b></div><div class="s">ポ→日 ${f[i]} ・ 日→ポ ${r[i]}</div>`;
+}
+function fcShow(i){
+  if(i===fcSel)return;fcSel=i;
+  document.querySelectorAll('.fc-col').forEach((c,k)=>c.classList.toggle('on',k===i));
+  const rd=document.querySelector('.fc-rd');if(rd&&FC)rd.innerHTML=fcRead(i);
+}
+function renderFc(){
+  const{f,r,more,last}=FC=fcDist(),tot=f.map((v,i)=>v+r[i]);
+  if(!tot.some(Boolean)&&!more)return'';
+  // 縦は、いちばん多い日を目いっぱい（100px）。目盛りは2〜3本。1枚でもあれば2pxは見えるように、表と裏のあいだは2pxあける
+  const H=100,top=Math.max(1,...tot),step=[1,2,5,10,20,25,50,100,200,250,500,1000].find(s=>top/s<=3)||Math.ceil(top/3),grid=[];
+  if(tot.some(Boolean))for(let v=step;v<=top;v+=step)grid.push(v);  // 30日のあいだが全部0なら目盛りは出さない
+  const px=n=>n/top*H,pos=v=>(v/top*100).toFixed(2)+'%';
+  const col=i=>{const hf=f[i]?Math.max(2,px(f[i])):0,hr=r[i]?Math.max(2,px(r[i])-(f[i]?2:0)):0;
+    return `<div class="fc-col${i===fcSel?' on':''}" role="img" aria-label="${fcWhen(i)}: ${tot[i]}枚（ポ→日 ${f[i]}・日→ポ ${r[i]}）">${hr?`<i class="iv-r" style="height:${hr.toFixed(1)}px"></i>`:''}${hf?`<i class="iv-f" style="height:${hf.toFixed(1)}px"></i>`:''}</div>`;};
+  return `<div class="iv fc">
+    <div class="iv-hd">これからの復習</div>
+    <div class="iv-sub"><span>今日から何日後に何枚くるか。</span><span>答えた分は、また先の日に入る</span></div>
+    <div class="iv-lg"><span><i class="iv-sw iv-f"></i>ポ→日</span><span><i class="iv-sw iv-r"></i>日→ポ</span></div>
+    <div class="fc-rd" aria-live="polite">${fcRead(fcSel)}</div>
+    <div class="fc-box">
+      <div class="fc-y">${grid.map(v=>`<span style="bottom:${pos(v)}">${v}</span>`).join('')}</div>
+      <div class="fc-plot" style="height:${H}px" role="group" aria-label="今日から30日後までの、日ごとの復習の枚数">
+        ${grid.map(v=>`<div class="fc-g" style="bottom:${pos(v)}"></div>`).join('')}${tot.map((_,i)=>col(i)).join('')}
+      </div>
+    </div>
+    <div class="fc-x">${[0,7,14,21,28].map(i=>`<span style="left:${((i+.5)/FC_N*100).toFixed(2)}%">${i?i+'日後':'今日'}</span>`).join('')}</div>
+    ${more?`<div class="iv-sub fc-more"><span>31日後より先 ${more}枚</span><span>（いちばん先は ${fcWhen(last)}）</span></div>`:''}
+  </div>`;
+}
 function dueLabel(card){
   if(isNewF(card))return{text:'NEW',cls:'due-new'};
   const today=fmtD(new Date());
@@ -312,7 +384,7 @@ function dueLabel(card){
 // 前は手元の単語帳を丸ごと書き戻していたので、古い一覧を持った端末が、ほかの端末で答えた分や足した単語を消していた（2026-11-21 に修正）。
 // 送れなかった変更は localStorage に残し、つながったとき・開き直したときに送る。
 // 設定の変更（cfg）も同じように送る（1日の新しい単語の数 npd は 2026-11-27 から使わない。前の版が書いた npd は文書に残る）
-const VER='2026-12-21';
+const VER='2026-12-21b';
 const TS={f:'u',r:'ru'};  // 表（ef など）・裏（rEf など）を最後に答えた時刻。あとから届いた古い答えで、新しい答えを上書きしない
 let OPS=null,flushing=0,flushAgain=false,flushT=null,retryT=null;
 const opsKey=()=>'palavras_ops_'+S.user.uid;
@@ -442,6 +514,7 @@ function renderHome(){
     <button class="lbtn" data-a="list">📋 カード一覧（${total}枚）</button>
     ${S.unsent&&getOps().length?`<div class="unsent">⏳ まだ送れていない記録が${getOps().length}件あります。つながったら自動で送ります</div>`:''}
     ${renderIv()}
+    ${renderFc()}
     ${!total?`<div class="empty"><div class="ei">🇧🇷</div><div class="et">カードを追加しましょう</div><div class="ed">＋ボタンからポルトガル語の<br>フラッシュカードを追加できます</div></div>`:''}
     <div class="ver">${VER} 版</div>
   </div><button class="fab" data-a="add">＋</button>`;
@@ -566,6 +639,19 @@ function bind(){
   if(fex)fex.addEventListener('input',e=>{S.form.ex=e.target.value;});
   const srch=document.getElementById('srch');
   if(srch)srch.addEventListener('input',e=>{S.search=e.target.value;render();});
+  // これからの復習: さわった（重ねた）日の数を出す（renderFc の上の説明）
+  const fp=document.querySelector('.fc-plot');
+  if(fp){
+    const at=e=>{const b=fp.getBoundingClientRect();return Math.max(0,Math.min(FC_N-1,Math.floor((e.clientX-b.left)/b.width*FC_N)));};
+    fp.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse')fcDown={i:at(e),was:fcSel,moved:false};});
+    fp.addEventListener('pointermove',e=>{
+      if(e.pointerType==='mouse'){fcShow(at(e));return;}
+      if(!fcDown)return;const i=at(e);if(i!==fcDown.i)fcDown.moved=true;if(fcDown.moved)fcShow(i);
+    });
+    fp.addEventListener('pointerup',e=>{if(fcDown&&!fcDown.moved)fcShow(fcDown.was===fcDown.i?-1:fcDown.i);fcDown=null;});
+    fp.addEventListener('pointercancel',()=>{fcDown=null;});  // 縦にすべらせてスクロールになった
+    fp.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse')fcShow(-1);});
+  }
 }
 function updBtn(){const b=document.querySelector('[data-a="save"]');if(b)b.disabled=!(S.form.pt.trim()&&S.form.ja.trim());}
 

@@ -236,13 +236,13 @@ function sm2(card,rating){
 function ivLabel(days){if(days<=0)return'<1日';if(days===1)return'1日';if(days<30)return days+'日';if(days<365)return Math.round(days/30)+'ヶ月';return Math.round(days/365)+'年';}
 function preview(card,rev,rating){const src=rev?{ef:card.rEf||2.5,interval:card.rInterval||0,reps:card.rReps||0}:card;return ivLabel(sm2(src,rating).interval);}
 // ── 今日の分（2026-11-25）──
-// 新しい単語（表をまだ一度も答えていないカード）の1日の数は、今日の復習の枚数で決める（2026-11-27、ユーザーの決めたルール。2026-12-15 に「もうちょっと線形に…2枚で1枚ずつ増やして」）:
+// 新しい単語（ポ→日・日→ポそれぞれの初回）の1日の数は、今日の復習の枚数で決める（2026-11-27、ユーザーの決めたルール。2026-12-15 に「もうちょっと線形に…2枚で1枚ずつ増やして」）:
 // 今日の復習（表と裏。今日もう答えた復習も入れるので、答えても1日の中では変わらない）が100枚以上なら0語、そこから2枚少ないごとに1語ふやす
 // （98枚は1語、96枚は2語 … 90枚は5語、80枚は10語 … 0枚は50語。奇数は切り捨てで、99枚は0語・97枚は1語）。
 // 前は10枚ごとに段をつけていた: 11/27〜12/13 は90枚台1語 … 10枚未満10語、12/14 は3倍、12/15 は5倍（90枚台5語 … 10枚未満50語。10の倍数の枚数では今と同じ）。その前はホームの −/＋ で決めた数（文書の npd）で、復習が多い日は手で0語にしていた。新しい単語は、復習の中に3枚に1枚の割合で混ぜる。
 // 前は期日が来たカードを「覚えたことのあるもの → 新しいもの」の順に全部並べていたので、新しい単語（約1900語）は、
 // 復習を最後まで終えないと出てこなかった（「既出ばっかりに偏っちゃう」）。
-// 新しい単語は、最近（30日以内）足した単語から足した順に、そのあとはばらばらに。入れた日をカードの nd に書く（今日の数はどの端末でも同じ）。
+// 新しい単語は、最近（30日以内）足した単語から足した順に、そのあとはばらばらに。入れた日を表は nd、裏は rNd に書く（今日の数はどの端末でも同じ）。
 // 裏（日本語→ポルトガル語）の初めては、表に一度正解してから。表が今日の復習に入っている・今日表に答えた単語の裏は、次の日にまわす。
 // 復習は、表（ポルトガル語→日本語）と裏（日本語→ポルトガル語）を混ぜて、ばらばらに出す（2026-11-25c）。
 // 前は期日が近い順で、裏の多くは期日が取り込んだ日（3月）のままなので、最後にまとまって出ていた（「固まってる、ランダムに出して」）。
@@ -254,16 +254,19 @@ const NEW_EVERY=3,RECENT=30*864e5;
 const newQuota=n=>n>=100?0:Math.floor((100-n)/2);
 const isNewF=c=>!c.reps&&!c.interval;
 const isNewR=c=>!(c.rReps||0)&&!(c.rInterval||0);
-function newToday(){const t=fmtD(new Date());let n=0;for(const c of S.cards)if(c.nd===t)n++;return n;}
-// rev=残りの復習、load=今日の復習の枚数（残り＋今日もう答えた復習。表は今日入れた新しい単語を除く）、quota=今日の新しい単語の数、left=そのうち残り
+function newToday(){const t=fmtD(new Date());let n=0;for(const c of S.cards){if(c.nd===t)n++;if(c.rNd===t)n++;}return n;}
+// rev=残りの復習、load=今日の復習の枚数（残り＋今日もう答えた復習。今日入れた新しい単語を除く）、quota=今日の新しい単語の数、left=そのうち残り
 function todaySet(){
   const t=fmtD(new Date()),rev=[],fresh=[],today=x=>!!x&&fmtD(new Date(x))===t;let doneRev=0;
   for(const c of S.cards){
     const nf=isNewF(c),fDue=!nf&&(!c.nextReview||c.nextReview<=t);
-    if(nf)fresh.push(c);else if(fDue)rev.push({card:c,rev:false,due:c.nextReview||''});
-    if(c.rNextReview&&c.rNextReview<=t&&(!isNewR(c)||((c.reps||0)>=1&&!fDue&&!today(c.u))))rev.push({card:c,rev:true,due:c.rNextReview});
+    if(nf)fresh.push({card:c,rev:false});else if(fDue)rev.push({card:c,rev:false,due:c.nextReview||''});
+    if(c.rNextReview&&c.rNextReview<=t){
+      if(!isNewR(c))rev.push({card:c,rev:true,due:c.rNextReview});
+      else if(c.reps>=1&&!fDue&&!today(c.u))fresh.push({card:c,rev:true});
+    }
     if(today(c.u)&&c.nextReview>t&&c.nd!==t)doneRev++;
-    if(today(c.ru)&&c.rNextReview>t)doneRev++;
+    if(today(c.ru)&&c.rNextReview>t&&c.rNd!==t)doneRev++;
   }
   const load=rev.length+doneRev,quota=newQuota(load);
   return{rev,fresh,load,quota,left:Math.max(0,quota-newToday())};
@@ -280,12 +283,12 @@ const pct=d=>d.all?Math.round(d.done/d.all*100):0;
 const byWeight=a=>a.sort((x,y)=>x[0]-y[0]).map(x=>x[1]);
 const shuffle=a=>byWeight(a.map(x=>[Math.random(),x]));
 function buildQueue(){
-  const{rev,fresh,left}=todaySet(),now=Date.now(),recent=c=>c.createdAt>now-RECENT;
-  const picks=[...fresh.filter(recent).sort((a,b)=>a.createdAt-b.createdAt),...shuffle(fresh.filter(c=>!recent(c)))].slice(0,left);
+  const{rev,fresh,left}=todaySet(),now=Date.now(),recent=e=>e.card.createdAt>now-RECENT;
+  const picks=[...fresh.filter(recent).sort((a,b)=>a.card.createdAt-b.card.createdAt),...shuffle(fresh.filter(c=>!recent(c)))].slice(0,left);
   const w=new Map(),mix=byWeight(rev.map(e=>{const k=w.get(e.card.id);if(k===undefined){const r=Math.random();w.set(e.card.id,r);return[r,e];}return[(k+.5)%1,e];}));
   const q=[];let i=0,j=0;
   while(i<picks.length||j<mix.length){
-    if(i<picks.length&&(q.length%NEW_EVERY===0||j>=mix.length))q.push({id:picks[i++].id,rev:false,nw:true});
+    if(i<picks.length&&(q.length%NEW_EVERY===0||j>=mix.length)){const e=picks[i++];q.push({id:e.card.id,rev:e.rev,nw:true});}
     else{q.push({id:mix[j].card.id,rev:mix[j].rev});j++;}
   }
   return q;
@@ -317,21 +320,17 @@ function renderIv(){
 // ── これからの復習（2026-12-21b、ユーザーの「今日から何日後に何個、のグラフも作って」）──
 // 今の予定で、今日から何日後に何枚の復習がくるかを、表（ポ→日）と裏（日→ポ）を積んだ縦棒で出す。今日〜30日後は日ごと、その先はまとめて1行。
 // 今日＝今日まだ答えていない復習（遅れている分も入る。todaySet の rev と同じ）。新しい単語は入れない。答えた分はまた先の日に入るので、先の日の数は答えるほど増える。
-// 初めての裏は todaySet と同じ決まりで数える: 表に一度答えてから。表が今日の復習に入っている・今日表に答えた単語は次の日、表と同じ日になるなら1日あと。
 // 棒にさわる（マウスは重ねる）と、その日の数を上に出す。指を横にすべらせると日が動き、縦にすべらせるとふつうにスクロールする。同じ棒をもう一度さわるとまとめに戻る
 const FC_N=31;  // 今日〜30日後
 let FC=null,fcSel=-1,fcDown=null;  // FC＝いま出している数、fcSel＝選んでいる日（-1＝まとめ）、fcDown＝指を置いた日
 function fcDist(){
-  const t=fmtD(new Date()),t0=parseD(t),day=s=>Math.round((parseD(s)-t0)/864e5),today=x=>!!x&&fmtD(new Date(x))===t;
+  const t=fmtD(new Date()),t0=parseD(t),day=s=>Math.round((parseD(s)-t0)/864e5);
   const f=Array(FC_N).fill(0),r=Array(FC_N).fill(0);let more=0,last=0;
   const put=(a,d)=>{if(d<FC_N)a[d]++;else{more++;last=Math.max(last,d);}};
   for(const c of S.cards){
     const nf=isNewF(c),fDue=!nf&&(!c.nextReview||c.nextReview<=t),fd=nf?-1:fDue?0:day(c.nextReview);
     if(fd>=0)put(f,fd);
-    if(!c.rNextReview||isNewR(c)&&!((c.reps||0)>=1))continue;
-    let rd=Math.max(0,day(c.rNextReview));
-    if(isNewR(c)){if(!rd&&(fDue||today(c.u)))rd=1;if(rd===fd)rd++;}
-    put(r,rd);
+    if(c.rNextReview&&!isNewR(c))put(r,Math.max(0,day(c.rNextReview)));
   }
   return{f,r,more,last};
 }
@@ -384,7 +383,7 @@ function dueLabel(card){
 // 前は手元の単語帳を丸ごと書き戻していたので、古い一覧を持った端末が、ほかの端末で答えた分や足した単語を消していた（2026-11-21 に修正）。
 // 送れなかった変更は localStorage に残し、つながったとき・開き直したときに送る。
 // 設定の変更（cfg）も同じように送る（1日の新しい単語の数 npd は 2026-11-27 から使わない。前の版が書いた npd は文書に残る）
-const VER='2026-12-21b';
+const VER='2026-12-21c';
 const TS={f:'u',r:'ru'};  // 表（ef など）・裏（rEf など）を最後に答えた時刻。あとから届いた古い答えで、新しい答えを上書きしない
 let OPS=null,flushing=0,flushAgain=false,flushT=null,retryT=null;
 const opsKey=()=>'palavras_ops_'+S.user.uid;
@@ -509,7 +508,8 @@ function renderHome(){
     ${total?`<div class="npd">
       <div class="npd-row"><span>新しい単語</span><span class="npd-v">今日 ${d.quota}語</span></div>
       <div class="npd-sub npd-rule">今日の復習 ${d.load}枚 → ${d.quota}語（100枚以上は0語、2枚少ないごとに1語ずつ増える: 98枚なら1語、96枚なら2語 … 0枚なら50語）</div>
-      <div class="npd-sub npd-cnt">今日入れた ${newToday()}語 ・ まだの単語 ${d.fresh}語</div>
+      <div class="npd-sub npd-cnt">ポ→日・日→ポの初回で共通</div>
+      <div class="npd-sub npd-cnt">今日入れた ${newToday()}語 ・ 新単語の候補 ${d.fresh}語</div>
     </div>`:''}
     <button class="lbtn" data-a="list">📋 カード一覧（${total}枚）</button>
     ${S.unsent&&getOps().length?`<div class="unsent">⏳ まだ送れていない記録が${getOps().length}件あります。つながったら自動で送ります</div>`:''}
@@ -527,8 +527,8 @@ function renderReview(){
   // 表示中のカードは、消えていない限り替えない（答えを見ている途中で別の単語に変わらないように）
   const at=i=>{const e=S.queue[i];return e&&S.cards.find(x=>x.id===e.id);};
   if(S.shown!==S.idx||!at(S.idx)){
-    const quota=todaySet().quota;
-    while(S.idx<S.queue.length){const e=S.queue[S.idx],c=at(S.idx);if(c&&(e.nw?isNewF(c)&&newToday()<quota:isDue(c,e.rev)))break;S.idx++;}
+    const {fresh,left}=todaySet();
+    while(S.idx<S.queue.length){const e=S.queue[S.idx],c=at(S.idx);if(c&&(e.nw?left>0&&fresh.some(x=>x.card===c&&x.rev===e.rev):isDue(c,e.rev)))break;S.idx++;}
     S.shown=S.idx;S.flipped=false;
   }
   if(S.idx>=S.queue.length)return renderDone();
@@ -666,13 +666,13 @@ function handleA(e){
     case 'rate':{
       const entry=S.queue[S.idx];
       const card=entry&&S.cards.find(c=>c.id===entry.id);
-      if(card){const r=parseInt(v),t=fmtD(new Date()),nw=!entry.rev&&isNewF(card);let f,g;
-        if(entry.rev){const upd=sm2({ef:card.rEf||2.5,interval:card.rInterval||0,reps:card.rReps||0},r);f={rEf:upd.ef,rInterval:upd.interval,rReps:upd.reps,rNextReview:upd.nextReview};g='r';}
+      if(card){const r=parseInt(v),t=fmtD(new Date()),nw=entry.rev?isNewR(card):isNewF(card);let f,g;
+        if(entry.rev){const upd=sm2({ef:card.rEf||2.5,interval:card.rInterval||0,reps:card.rReps||0},r);f={rEf:upd.ef,rInterval:upd.interval,rReps:upd.reps,rNextReview:upd.nextReview};g='r';if(nw)f.rNd=t;}
         else{const upd=sm2(card,r);f={ef:upd.ef,interval:upd.interval,reps:upd.reps,nextReview:upd.nextReview};g='f';
           if(nw)f.nd=t;  // 新しい単語を入れた日
           // 裏の初めては、表に初めて正解した次の日から。取り込んだ単語は裏の期日が取り込んだ日のままなので、ここで次の日にする
           if(r>=2&&!card.rNextReview||r>=1&&!(card.reps>=1)&&isNewR(card)&&card.rNextReview<=t){const d=new Date();d.setDate(d.getDate()+1);f.rNextReview=fmtD(d);}}
-        S.lastRating={idx:S.idx,rating:r,g,nw,keys:Object.keys(f),snap:{ef:card.ef,interval:card.interval,reps:card.reps,nextReview:card.nextReview,rEf:card.rEf,rInterval:card.rInterval,rReps:card.rReps,rNextReview:card.rNextReview,nd:card.nd}};
+        S.lastRating={idx:S.idx,rating:r,g,nw,keys:Object.keys(f),snap:{ef:card.ef,interval:card.interval,reps:card.reps,nextReview:card.nextReview,rEf:card.rEf,rInterval:card.rInterval,rReps:card.rReps,rNextReview:card.rNextReview,nd:card.nd,rNd:card.rNd}};
         S.rcounts[r]++;saveRC();S.nrev=(S.nrev||0)+1;if(nw)S.nnew=(S.nnew||0)+1;
         change(card.id,f,g);later(1500);}
       S.idx++;S.flipped=false;render();

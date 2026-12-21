@@ -140,6 +140,22 @@ body{display:flex;flex-direction:column;max-width:480px;margin:0 auto;position:r
 .day .plan{margin:0;text-align:left}
 .prog .bar{margin:0 0 6px}
 .done-day{font-size:14px;font-weight:700;color:var(--accent);margin-top:10px}
+/* 学習した単語の間隔（2026-12-21）。棒の色は暗い面 #14141d で色覚の違いを含めて確かめた組（緑 #16a34a・青 #3b82f6） */
+.iv{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin:4px 0 12px}
+.iv-hd{font-size:13px;color:var(--mid)}
+.iv-sub{font-size:11px;color:var(--dim);margin-top:2px;line-height:1.5}
+.iv-sub span{display:inline-block}  /* 狭い画面では文の切れ目で折り返す（1文字だけ次の行に出ないように） */
+.iv-lg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:11px;color:var(--mid);margin:10px 0 6px}
+.iv-lg span{display:flex;align-items:center;gap:6px}
+.iv-sw{width:12px;height:8px;border-radius:0 3px 3px 0}
+.iv-f{background:#16a34a}.iv-r{background:#3b82f6}
+.iv-row{display:flex}
+.iv-l{width:72px;flex:none;padding-right:8px;display:flex;align-items:center;justify-content:flex-end;font-size:11px;color:var(--mid);white-space:nowrap}
+.iv-bs{flex:1;min-width:0;border-left:1px solid rgba(255,255,255,.16);padding:4px 0;display:flex;flex-direction:column;gap:3px}
+.iv-b{display:flex;align-items:center;height:8px}
+.iv-b i{height:8px;flex:none;border-radius:0 4px 4px 0}
+.iv-b span{margin-left:5px;font-size:10px;line-height:1;color:var(--mid);font-variant-numeric:tabular-nums}
+.iv-b span.z{color:var(--dim)}
 /* Spinner */
 .lw{display:flex;align-items:center;justify-content:center;height:100vh}
 .sp{width:32px;height:32px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:sn .8s linear infinite}
@@ -258,6 +274,30 @@ function buildQueue(){
   }
   return q;
 }
+// ── 学習した単語の間隔（2026-12-21、ユーザーの「学習したことのある単語の、日数分布をグラフで見せて」）──
+// 一度でも答えたカードの間隔（interval＝次の復習まであける日数）を、日数の幅ごとに数えてホームに横棒で出す。表（ポ→日）と裏（日→ポ）は別に数える。
+// 幅は「良い」が続いたときの 1→3→8→20→50日… がだいたい1段ずつ入るように切る。30日から下は「習得済み」（表の interval が30日以上）と同じ
+const IV_BINS=[[1,'1日'],[2,'2〜6日'],[7,'1〜2週'],[14,'2週〜1ヶ月'],[30,'1〜2ヶ月'],[60,'2〜3ヶ月'],[90,'3〜6ヶ月'],[180,'半年以上']];
+function ivDist(){
+  const f=IV_BINS.map(()=>0),r=IV_BINS.map(()=>0),bin=d=>{let i=IV_BINS.length-1;while(i>0&&d<IV_BINS[i][0])i--;return i;};
+  for(const c of S.cards){if(!isNewF(c))f[bin(c.interval||0)]++;if(!isNewR(c))r[bin(c.rInterval||0)]++;}
+  return{f,r};
+}
+function renderIv(){
+  const{f,r}=ivDist(),sum=a=>a.reduce((x,y)=>x+y,0),nf=sum(f),nr=sum(r);
+  if(!nf&&!nr)return'';
+  // いちばん多い棒を目いっぱい（数字の分 34px をあける）。1語でもあれば 2px は見えるように
+  const max=Math.max(...f,...r),bar=(n,cls)=>`<div class="iv-b"><i class="${cls}" style="width:${n?`max(2px,calc((100% - 34px) * ${(n/max).toFixed(4)}))`:'0'}"></i><span${n?'':' class="z"'}>${n}</span></div>`;
+  const days=i=>{const lo=IV_BINS[i][0],nx=IV_BINS[i+1];return !i?'1日':nx?`${lo}〜${nx[0]-1}日`:`${lo}日以上`;};
+  return `<div class="iv">
+    <div class="iv-hd">学習した単語の間隔</div>
+    <div class="iv-sub"><span>前回答えてから次の復習までの日数。</span><span>覚えているほど長くなる</span></div>
+    <div class="iv-lg"><span><i class="iv-sw iv-f"></i>ポ→日 ${nf}語</span><span><i class="iv-sw iv-r"></i>日→ポ ${nr}語</span></div>
+    ${IV_BINS.map(([,label],i)=>`<div class="iv-row" role="img" aria-label="${label}（${days(i)}）: ポ→日 ${f[i]}語、日→ポ ${r[i]}語" title="${days(i)}: ポ→日 ${f[i]}語・日→ポ ${r[i]}語">
+      <div class="iv-l">${label}</div><div class="iv-bs">${bar(f[i],'iv-f')}${bar(r[i],'iv-r')}</div>
+    </div>`).join('')}
+  </div>`;
+}
 function dueLabel(card){
   if(isNewF(card))return{text:'NEW',cls:'due-new'};
   const today=fmtD(new Date());
@@ -272,7 +312,7 @@ function dueLabel(card){
 // 前は手元の単語帳を丸ごと書き戻していたので、古い一覧を持った端末が、ほかの端末で答えた分や足した単語を消していた（2026-11-21 に修正）。
 // 送れなかった変更は localStorage に残し、つながったとき・開き直したときに送る。
 // 設定の変更（cfg）も同じように送る（1日の新しい単語の数 npd は 2026-11-27 から使わない。前の版が書いた npd は文書に残る）
-const VER='2026-12-15b';
+const VER='2026-12-21';
 const TS={f:'u',r:'ru'};  // 表（ef など）・裏（rEf など）を最後に答えた時刻。あとから届いた古い答えで、新しい答えを上書きしない
 let OPS=null,flushing=0,flushAgain=false,flushT=null,retryT=null;
 const opsKey=()=>'palavras_ops_'+S.user.uid;
@@ -401,6 +441,7 @@ function renderHome(){
     </div>`:''}
     <button class="lbtn" data-a="list">📋 カード一覧（${total}枚）</button>
     ${S.unsent&&getOps().length?`<div class="unsent">⏳ まだ送れていない記録が${getOps().length}件あります。つながったら自動で送ります</div>`:''}
+    ${renderIv()}
     ${!total?`<div class="empty"><div class="ei">🇧🇷</div><div class="et">カードを追加しましょう</div><div class="ed">＋ボタンからポルトガル語の<br>フラッシュカードを追加できます</div></div>`:''}
     <div class="ver">${VER} 版</div>
   </div><button class="fab" data-a="add">＋</button>`;
